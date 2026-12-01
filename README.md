@@ -6,7 +6,7 @@ This update clarifies the existing features and introduces a new environment var
 
 *   **Discord Motivation Bot**: The core service provides automated motivational content to Discord servers using modern asynchronous patterns.
     *   **Automated Scheduling**: Powered by `node-cron`, the bot is configured to trigger daily at `12:00 PM` server time (calibrated to `10:00 AM` Colombia time, accounting for a 5-hour server timezone offset).
-    *   **External API Integration**: Connects to the ZenQuotes API to fetch randomized motivational quotes and author metadata.
+    *   **External API Integration**: Connects to the ZenQuotes API to fetch randomized motivational quotes and author metadata, then translates each quote from English to Spanish using MyMemory before delivery. If translation is unavailable, the original quote is still sent and the failure is logged.
     *   **Resilient Delivery Layer**: Includes a validation check to verify API response integrity before dispatching messages, preventing runtime errors during unexpected API outages.
 *   **Keep-Alive Web Server**: A built-in Express server provides a health check endpoint to ensure the bot remains active on hosting platforms with auto-sleep features.
     *   **Health Check Endpoint**: `GET /` provides a simple status message confirming the bot's operational state.
