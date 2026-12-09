@@ -2,42 +2,13 @@ import { Client, GatewayIntentBits, TextChannel } from 'discord.js';
 import cron from 'node-cron';
 import dotenv from 'dotenv';
 import express from 'express';
+import { createDailyMessage } from './quotes.js';
 
 dotenv.config();
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
 });
-
-// Defining the shape of the API response data
-interface ZenQuote {
-  q: string; // The quote text
-  a: string; // The author name
-}
-
-interface TranslationResponse {
-  responseStatus: number;
-  responseData?: {
-    translatedText?: string;
-  };
-}
-
-async function translateToSpanish(text: string): Promise<string> {
-  const params = new URLSearchParams({ q: text, langpair: 'en|es' });
-  const response = await fetch(`https://api.mymemory.translated.net/get?${params}`);
-
-  if (!response.ok) {
-    throw new Error(`Translation API returned HTTP ${response.status}`);
-  }
-
-  const data = await response.json() as TranslationResponse;
-  const translatedText = data.responseData?.translatedText?.trim();
-  if (data.responseStatus !== 200 || !translatedText) {
-    throw new Error(`Translation API returned status ${data.responseStatus}`);
-  }
-
-  return translatedText;
-}
 
 client.once('clientReady', (c) => {
   console.log(`✅ Success! ${c.user.tag} is now monitoring the motivation levels.`);
@@ -54,24 +25,7 @@ client.once('clientReady', (c) => {
     console.log('⏳ Fetching fresh motivation from ZenQuotes...');
 
     try {
-      // Fetching from the public external API
-      const response = await fetch('https://zenquotes.io/api/random');
-      const data = await response.json() as ZenQuote[];
-// QA Check: Make sure data[0] actually exists before destructuring
-      const firstQuote = data[0];
-      if (!firstQuote) {
-        throw new Error('API returned an empty dataset');
-      }
-      const { q, a } = firstQuote;
-      let spanishQuote: string | undefined;
-      try {
-        spanishQuote = await translateToSpanish(q);
-      } catch (error) {
-        console.error('❌ Failed to translate the quote to Spanish:', error);
-      }
-
-      const spanishLine = spanishQuote ? `\n🇪🇸 **Español:** "${spanishQuote}"` : '';
-      await channel.send(`🚀 **Daily Boost:** "${q}" — *${a}*${spanishLine}`);
+      await channel.send({ content: await createDailyMessage(), allowedMentions: { parse: [] } });
       console.log('🚀 API Motivation delivered.');
     } catch (error) {
       // QA Mindset: Graceful error handling so your bot doesn't crash on network failures
