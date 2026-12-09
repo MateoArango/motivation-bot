@@ -15,9 +15,7 @@ test('should include English, Spanish and author when APIs succeed', async () =>
     return success();
   };
   const message = await createDailyMessage();
-  assert.match(message, /English:.*Believe in yourself/);
-  assert.match(message, /Español:.*Cree en ti/);
-  assert.match(message, /Author/);
+  assert.equal(message, '🐸 **Daily Boost**\n"Believe in yourself."\n*"Cree en ti."*\n— Author');
 });
 
 test('should split long Unicode quotes into requests within 500 bytes', async () => {
@@ -65,8 +63,7 @@ for (const failure of ['timeout', 'http', 'empty', 'malformed', 'translation', '
       return success('b'.repeat(500));
     };
     const message = await createDailyMessage();
-    assert.match(message, /Every small step counts/);
-    assert.match(message, /Cada pequeño paso cuenta/);
+    assert.equal(message, '🐸 **Daily Boost**\n"Every small step counts."\n*"Cada pequeño paso cuenta."*\n— Motivation Bot');
     assert.ok(message.length <= 2000);
   });
 }

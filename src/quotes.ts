@@ -48,7 +48,7 @@ export async function translateToSpanish(text: string): Promise<string> {
 }
 
 function formatQuote(english: string, spanish: string, author: string): string {
-  return `🚀 **Daily Boost**\n🇬🇧 **English:** "${english}" — *${author}*\n🇪🇸 **Español:** "${spanish}"`;
+  return `🐸 **Daily Boost**\n"${english}"\n*"${spanish}"*\n— ${author}`;
 }
 
 export async function createDailyMessage(): Promise<string> {
