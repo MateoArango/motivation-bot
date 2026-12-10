@@ -49,7 +49,7 @@ test('should report API failure details when translation is rejected', async () 
   await assert.rejects(translateToSpanish('Hello'), /403: Quota exceeded/);
 });
 
-for (const failure of ['timeout', 'http', 'empty', 'malformed', 'translation', 'too long']) {
+for (const failure of ['timeout', 'http', 'empty', 'malformed', 'too long']) {
   test(`should return a complete bilingual fallback when ${failure} occurs`, async (t) => {
     t.mock.method(console, 'error', () => {});
     globalThis.fetch = async (url, options) => {
@@ -58,13 +58,26 @@ for (const failure of ['timeout', 'http', 'empty', 'malformed', 'translation', '
       if (failure === 'http') return json({}, 503);
       if (failure === 'empty') return json([]);
       if (failure === 'malformed') return json([{ q: null, a: 'Author' }]);
-      if (String(url).includes('zenquotes')) return json([{ q: failure === 'too long' ? 'a'.repeat(1900) : 'Hello', a: 'Author' }]);
-      if (failure === 'translation') return json({ responseStatus: 200, responseData: { translatedText: '' } });
+      if (String(url).includes('zenquotes')) return json([{ q: failure === 'too long' ? 'a'.repeat(2100) : 'Hello', a: 'Author' }]);
       return success('b'.repeat(500));
     };
     const message = await createDailyMessage();
     assert.equal(message, '🐸 **Daily Boost**\n"Every small step counts."\n*"Cada pequeño paso cuenta."*\n— Motivation Bot');
     assert.ok(message.length <= 2000);
+  });
+}
+
+for (const failure of ['429', 'timeout', 'empty translation', 'invalid json', 'oversized translation']) {
+  test(`should preserve English and author when translation returns ${failure}`, async (t) => {
+    t.mock.method(console, 'error', () => {});
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('zenquotes')) return json([{ q: 'Believe in yourself.', a: 'Original Author' }]);
+      if (failure === '429') return json({}, 429);
+      if (failure === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
+      if (failure === 'invalid json') return new Response('not json');
+      return success(failure === 'oversized translation' ? 'a'.repeat(2000) : '');
+    };
+    assert.equal(await createDailyMessage(), '🐸 **Daily Boost**\n"Believe in yourself."\n— Original Author');
   });
 }
 

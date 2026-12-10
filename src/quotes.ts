@@ -47,8 +47,9 @@ export async function translateToSpanish(text: string): Promise<string> {
   return translations.join(' ');
 }
 
-function formatQuote(english: string, spanish: string, author: string): string {
-  return `🐸 **Daily Boost**\n"${english}"\n*"${spanish}"*\n— ${author}`;
+function formatQuote(english: string, spanish: string | undefined, author: string): string {
+  const translation = spanish ? `\n*"${spanish}"*` : '';
+  return `🐸 **Daily Boost**\n"${english}"${translation}\n— ${author}`;
 }
 
 export async function createDailyMessage(): Promise<string> {
@@ -62,9 +63,15 @@ export async function createDailyMessage(): Promise<string> {
     if (typeof quote?.q !== 'string' || !quote.q.trim() || typeof quote?.a !== 'string' || !quote.a.trim()) {
       throw new Error('Quote API returned an invalid quote');
     }
-    const spanish = await translateToSpanish(quote.q);
-    const message = formatQuote(quote.q, spanish, quote.a);
-    if (message.length > 2000) throw new Error('Bilingual quote exceeds Discord message limit');
+    let spanish: string | undefined;
+    try {
+      spanish = await translateToSpanish(quote.q);
+    } catch (error) {
+      console.error('Failed to translate quote; sending original English quote:', error);
+    }
+    let message = formatQuote(quote.q, spanish, quote.a);
+    if (message.length > 2000) message = formatQuote(quote.q, undefined, quote.a);
+    if (message.length > 2000) throw new Error('Original quote exceeds Discord message limit');
     return message;
   } catch (error) {
     console.error('Failed to prepare bilingual quote; using built-in bilingual quote:', error);
