@@ -1,71 +1,131 @@
-import { Client, GatewayIntentBits, TextChannel } from 'discord.js';
+import 'dotenv/config';
+import { readFileSync } from 'node:fs';
+import { Client, GatewayIntentBits, type SendableChannels } from 'discord.js';
 import cron from 'node-cron';
-import dotenv from 'dotenv';
 import express from 'express';
 
-dotenv.config();
+const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
+const CHANNEL_ID = process.env.CHANNEL_ID;
+const PORT = process.env.PORT || 3000;
+// Optional repeating posts for testing (e.g. EVERY_MINUTES=5). Off by default.
+const EVERY_MINUTES = Number(process.env.EVERY_MINUTES ?? 0);
+// Daily post time (24h, HH:MM) in Colombia time. Leave empty to turn it off.
+const DAILY_TIME = process.env.DAILY_TIME ?? '07:00';
+const TIMEZONE = process.env.TIMEZONE || 'America/Bogota';
 
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds]
-});
+if (!DISCORD_TOKEN || !CHANNEL_ID) {
+  console.error('❌ Missing DISCORD_TOKEN or CHANNEL_ID.');
+  process.exit(1);
+}
 
-// Defining the shape of the API response data
-interface ZenQuote {
-  q: string; // The quote text
-  a: string; // The author name
+// The bot only sends messages, so the Guilds intent is enough.
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+
+interface Quote {
+  en: string;
+  es: string;
+  author: string;
+  emoji: string;
+}
+
+// 365 quotes in English and Spanish, stored in the repo. No API calls needed.
+// quotes.json sits at the project root, one level above dist/ and src/.
+const QUOTES: Quote[] = JSON.parse(readFileSync(new URL('../quotes.json', import.meta.url), 'utf8'));
+let deck: Quote[] = [];
+
+// Shuffle all quotes and hand them out one by one, so none repeats until all are used.
+function nextQuote(): Quote {
+  if (deck.length === 0) {
+    deck = [...QUOTES];
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j]!, deck[i]!];
+    }
+  }
+  return deck.pop()!;
+}
+
+async function sendBoost() {
+  try {
+    const channel = await client.channels.fetch(CHANNEL_ID!);
+    if (!channel || !channel.isSendable()) {
+      throw new Error('Channel not found or not a text channel. Check CHANNEL_ID.');
+    }
+    const { en, es, author, emoji } = nextQuote();
+    const message = `🐸 **Daily Boost:** "${en}" ${emoji} — *${author}*\n🇪🇸 "${es}"`;
+    await (channel as SendableChannels).send(message);
+    console.log(`🚀 Sent: ${message} (${deck.length} left before reshuffle)`);
+  } catch (error) {
+    // Log and keep running; the next round will try again.
+    console.error('❌ Could not send the boost:', (error as Error).message);
+  }
 }
 
 client.once('clientReady', (c) => {
-  console.log(`✅ Success! ${c.user.tag} is now monitoring the motivation levels.`);
+  console.log(`✅ ${c.user.tag} is online.`);
 
-  // Scheduled to run at 7 am in Colombia time
-  cron.schedule('0 12 * * *', async () => { // This is because the server has 5 hours more = 12 = 7am
-    const channel = client.channels.cache.get(process.env.CHANNEL_ID!) as TextChannel;
-    
-    if (!channel) {
-      console.error("❌ Could not find the channel. Check your CHANNEL_ID.");
-      return;
-    }
-
-    console.log('⏳ Fetching fresh motivation from ZenQuotes...');
-
-    try {
-      // Fetching from the public external API
-      const response = await fetch('https://zenquotes.io/api/random');
-      const data = await response.json() as ZenQuote[];
-// QA Check: Make sure data[0] actually exists before destructuring
-      const firstQuote = data[0];
-      if (!firstQuote) {
-        throw new Error('API returned an empty dataset');
-      }
-      const { q, a } = firstQuote;
-      await channel.send(`🚀 **Daily Boost:** "${q}" — *${a}*`);
-      console.log('🚀 API Motivation delivered.');
-    } catch (error) {
-      // QA Mindset: Graceful error handling so your bot doesn't crash on network failures
-      console.error("❌ Failed to fetch or send the dynamic quote:", error);
-    }
+  if (EVERY_MINUTES > 0) {
+    console.log(`Posting every ${EVERY_MINUTES} minutes.`);
+    void sendBoost();
+    setInterval(sendBoost, EVERY_MINUTES * 60 * 1000);
   }
-);
+
+  const daily = DAILY_TIME.match(/^(\d{1,2}):(\d{2})$/);
+  if (daily) {
+    const hour = Number(daily[1]);
+    const minute = Number(daily[2]);
+    cron.schedule(`${minute} ${hour} * * *`, sendBoost, { timezone: TIMEZONE });
+    console.log(`⏰ Daily post at ${DAILY_TIME} (${TIMEZONE}).`);
+  }
 });
 
-client.login(process.env.DISCORD_TOKEN);
+client.on('error', (e) => console.error('Discord error:', e.message));
+client.on('warn', (m) => console.warn('Discord warning:', m));
 
+let status = 'MotivationalBot is starting';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Ask Discord once whether this host is allowed in. Render's IPs are shared,
+// so Discord sometimes blocks them for a while (HTTP 429 with retry-after).
+// Returns how many seconds to wait, or 0 if we can log in now.
+async function secondsToWait(): Promise<number> {
+  try {
+    const res = await fetch('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(15000) });
+    if (res.status !== 429) return 0;
+    return Number(res.headers.get('retry-after')) || 60;
+  } catch (e) {
+    const err = e as Error & { cause?: { code?: string } };
+    console.error('Could not reach Discord:', err.cause?.code || err.message);
+    return 60;
+  }
+}
 
-// Keep-alive server to prevent unservice on platforms like Render
+async function start() {
+  for (;;) {
+    const wait = await secondsToWait();
+    if (wait === 0) break;
+    const minutes = Math.ceil(wait / 60);
+    status = `MotivationalBot is waiting: Discord is blocking this server for about ${minutes} more minutes`;
+    console.warn(`Discord rate limit on this server's IP. Waiting ${minutes} minutes before trying again.`);
+    // Wait the full time without retrying, so the block isn't extended.
+    await sleep((wait + 15) * 1000);
+  }
+  status = 'MotivationalBot is connecting';
+  console.log('Logging in to Discord...');
+  try {
+    await client.login(DISCORD_TOKEN);
+  } catch (e) {
+    console.error('Login failed:', (e as Error).message);
+    process.exit(1);
+  }
+}
+void start();
 
+// Keep-alive health check for Render and UptimeRobot (answers GET and HEAD).
 const app = express();
-const PORT = process.env.PORT || 3000;
-
-// Expose a health check endpoint
-app.get('/', (req, res) => {
-  res.send('🤖 Bot is awake and running smoothly!');
+app.get('/', (_req, res) => {
+  res.type('text/plain').send(client.isReady() ? '🤖 MotivationalBot is awake and running smoothly!' : status);
 });
-
-// Start the web server RENDER
 app.listen(PORT, () => {
   console.log(`🌐 Keep-alive server listening on port ${PORT}`);
 });
-
-// Developed by MAV (author) 2024-05-27
